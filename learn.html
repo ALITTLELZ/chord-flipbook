@@ -87,6 +87,22 @@ h2{font-size:1.2rem} h3{font-size:1rem}
 .mark{border:1px solid var(--line);background:var(--surface-2);border-radius:999px;padding:2px 10px;font-size:.8rem}
 .mark:hover{border-color:var(--felt)}
 .mark .g{font-family:var(--music);margin-right:4px}
+.mm{font-size:.82rem;color:var(--ink-2);height:1.5em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:min(70vw,640px)}
+.where .big{height:1.15em;white-space:nowrap}
+/* fullscreen practice: the stage fills the screen; sheet keeps a fixed share of the height so nothing shifts while playing */
+body.focus{overflow:hidden}
+body.focus .stage{position:fixed;inset:0;z-index:40;margin:0;border-radius:0;border:0;display:flex;flex-direction:column;gap:8px;
+  padding:calc(8px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
+body.focus .tip,body.focus .legend,body.focus .sheetnote,body.focus #marks{display:none}
+body.focus .stagehead{flex:none}
+body.focus .where .big{font-size:1.3rem}
+body.focus .sheetBox{flex:none;max-height:none}
+body.focus .viewport{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:flex-end}
+body.focus .transport{flex:none;padding-top:8px;gap:6px}
+body.focus .kb{height:112px}
+body.focus .transport .row:nth-child(2){display:none}
+body.focus .status{display:none}
+.sheetBox{overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .tip{margin:0;background:var(--surface-2);border-radius:10px;padding:10px 14px;font-size:.92rem}
 .tip b{font-family:var(--display)}
 .viewport{overflow-x:auto;border-radius:10px;background:var(--roll)}
@@ -197,11 +213,14 @@ canvas{display:block}
         <div class="where">
           <div class="lbl" id="secLbl">第 1 段</div>
           <div class="big" id="whereBig">第 1 小节<small>Am</small></div>
+          <div class="mm" id="mmarks"></div>
         </div>
         <div class="marks" id="marks"></div>
       </div>
       <p class="tip" id="tip"></p>
-      <div class="row" style="justify-content:space-between"><div class="seg" id="viewSeg" role="group" aria-label="显示方式"><button data-v="both">乐谱 + 下落音符</button><button data-v="sheet">只看乐谱</button><button data-v="roll">只看下落音符</button></div>
+      <div class="row viewrow" style="justify-content:space-between"><div class="row" style="gap:8px"><div class="seg" id="viewSeg" role="group" aria-label="显示方式"><button data-v="both">乐谱 + 下落音符</button><button data-v="sheet">只看乐谱</button><button data-v="roll">只看下落音符</button></div>
+        <div class="seg zoom" role="group" aria-label="乐谱大小"><button id="zoomOut" aria-label="乐谱缩小">谱 −</button><button id="zoomVal" aria-pressed="true">100%</button><button id="zoomIn" aria-label="乐谱放大">谱 +</button></div>
+        <button class="btn" id="focusBtn">⛶ 全屏练习</button></div>
         <span class="sheetnote">乐谱是从 MIDI 自动生成的简化版，琶音、踏板、力度等记号请对照原谱 PDF。</span></div>
       <div class="sheetBox" id="sheetBox"><div id="sheet"></div></div>
       <div class="viewport" id="viewport">
@@ -435,7 +454,7 @@ function nameChord(notes,from,to){
 /* ---------- state ---------- */
 const LS='learn.v1';
 function loadLS(){try{return JSON.parse(localStorage.getItem(LS))||{}}catch(e){return {}}}
-const cfg=Object.assign({view:'both',speed:60,loop:true,accomp:true,count:true,part:'listen',mode:'wait',sec:0,progress:{}},loadLS());
+const cfg=Object.assign({zoom:1,view:'both',speed:60,loop:true,accomp:true,count:true,part:'listen',mode:'wait',sec:0,progress:{}},loadLS());
 function save(){try{localStorage.setItem(LS,JSON.stringify(cfg))}catch(e){}}
 let S=null,PROF=null,SECTIONS=[],MEAS=[],FP='';
 let range={a:1,b:8,name:''};
@@ -517,7 +536,7 @@ function buildKeys(lo,hi){
     kb.appendChild(k);keyEls[m]=k}
   LAY={lo,hi,map,width:wi*Wd,Wd};
   $('#inner').style.width=LAY.width+'px';
-  const cv=$('#roll');const dpr=window.devicePixelRatio||1;const H=Math.round(Math.min(300,Math.max(200,window.innerHeight*.32)));
+  const cv=$('#roll');const dpr=window.devicePixelRatio||1;const H=document.body.classList.contains('focus')?focusRollH():Math.round(Math.min(300,Math.max(200,window.innerHeight*.32)));
   cv.width=LAY.width*dpr;cv.height=H*dpr;cv.style.width=LAY.width+'px';cv.style.height=H+'px';cv._h=H;cv.getContext('2d').setTransform(dpr,0,0,dpr,0,0);
 }
 const PPS=120; // pixels per second of song time
@@ -664,7 +683,7 @@ function renderStageInfo(mForce){
   const mk=$('#marks');mk.textContent='';const keys=[];for(let k=range.a;k<=range.b;k++)MEAS[k-1].marks.forEach(x=>{if(!keys.includes(x))keys.push(x)});
   keys.forEach(x=>{const g=GL[x];if(!g)return;const b=el('button','mark');if(g.g){b.appendChild(el('span','g',g.g.split(' ')[0]))}b.appendChild(document.createTextNode(g.t.split('（')[0]));b.addEventListener('click',()=>openGloss(x));mk.appendChild(b)});
   const tip=$('#tip');tip.textContent='';const tb=el('b',null,'这一段：');tip.appendChild(tb);tip.appendChild(document.createTextNode(range.tip||''));
-  if(me.marks.length){tip.appendChild(el('br'));const b2=el('b',null,`第 ${me.score} 小节的记号：`);tip.appendChild(b2);tip.appendChild(document.createTextNode(me.marks.map(x=>GL[x]?GL[x].t:x).join('、')))}
+  $('#mmarks').textContent=me.marks.length?'本小节记号：'+me.marks.map(x=>GL[x]?GL[x].t.split('（')[0]:x).join('、'):'';
   [...$('#grid').children].forEach((c,k)=>c.classList.toggle('cur',k+1===m));
 }
 function renderRail(){
@@ -673,7 +692,7 @@ function renderRail(){
     b.appendChild(el('small',null,`乐谱 ${MEAS[s.a-1].score}–${MEAS[s.b-1].score} 小节`));
     const pg=el('div','pg');['listen','R','L','both'].forEach(p=>{const x=el('i',isDone(i,p)?'d':'');pg.appendChild(x)});b.appendChild(pg);
     b.addEventListener('click',()=>setSection(i));r.appendChild(b)});
-  const cur=r.children[range.sec];if(cur)cur.scrollIntoView({block:'nearest',inline:'nearest'});
+  const cur=r.children[range.sec];if(cur&&(cur.offsetLeft<r.scrollLeft||cur.offsetLeft+cur.offsetWidth>r.scrollLeft+r.clientWidth))r.scrollLeft=cur.offsetLeft-12; // never scroll the page itself
 }
 function renderPlan(){
   const p=$('#plan');p.textContent='';
@@ -837,9 +856,9 @@ function renderSheet(){
   if(typeof Vex==='undefined'){box.appendChild(el('div','msg','乐谱组件没有加载成功（需要联网）。下落音符和键盘照常可用。'));return}
   const VF=Vex.Flow;const g=S.div/4;
   const segR=handSegments('R'),segL=handSegments('L');
-  const W0=Math.max(320,$('#sheetBox').clientWidth-4);const perRow=Math.max(2,Math.min(5,Math.floor(W0/220)));
-  const nM=range.b-range.a+1;const nRows=Math.ceil(nM/perRow);const ROWH=250,TOP=30;
-  const renderer=new VF.Renderer(box,VF.Renderer.Backends.SVG);renderer.resize(W0,TOP+nRows*ROWH);const ctx=renderer.getContext();
+  const z=cfg.zoom||1;const WP=Math.max(320,$('#sheetBox').clientWidth-4);const W0=WP/z;const perRow=Math.max(1,Math.min(5,Math.floor(W0/220)));
+  const nM=range.b-range.a+1;const nRows=Math.ceil(nM/perRow);const ROWH=250,TOP=30;SHEET.z=z;
+  const renderer=new VF.Renderer(box,VF.Renderer.Backends.SVG);renderer.resize(WP,(TOP+nRows*ROWH)*z);const ctx=renderer.getContext();ctx.scale(z,z);
   const keySpec=KEYSPEC[String(Math.max(-7,Math.min(7,S.ks||0)))]||'C';
   const tiesPending={R:null,L:null};const allTies=[];
   for(let r=0;r<nRows;r++){
@@ -912,12 +931,33 @@ function hlSheet(force){
   SHEET.active.forEach(i=>{const b=SHEET.refs[i].box;if(b)b.setAttribute('class','hlbox')});
   now.forEach(i=>{const rf=SHEET.refs[i];if(rf.box)rf.box.setAttribute('class','hlbox on '+(act.includes(rf.hand)?rf.hand:'soft'))});
   SHEET.active=now;
-  if(row>=0&&row!==SHEET.row){SHEET.row=row;const bx=$('#sheetBox');const ry=SHEET.rows[row].y;
-    if(ry<bx.scrollTop||ry+230>bx.scrollTop+bx.clientHeight)bx.scrollTo({top:ry,behavior:'smooth'})}
+  if(row>=0&&row!==SHEET.row){SHEET.row=row;const bx=$('#sheetBox');const zz=SHEET.z||1;const ry=SHEET.rows[row].y*zz;
+    if(ry<bx.scrollTop||ry+230*zz>bx.scrollTop+bx.clientHeight)bx.scrollTo({top:ry,behavior:'smooth'})}
 }
-function applyView(){setSeg('viewSeg',cfg.view);$('#sheetBox').hidden=cfg.view==='roll';$('#roll').hidden=cfg.view==='sheet';if(S)renderSheet()}
+function applyView(){setSeg('viewSeg',cfg.view);$('#sheetBox').hidden=cfg.view==='roll';$('#roll').hidden=cfg.view==='sheet';if(document.body.classList.contains('focus'))layoutFocus();else if(S)renderSheet()}
 document.querySelectorAll('#viewSeg button').forEach(b=>b.addEventListener('click',()=>{cfg.view=b.dataset.v;save();applyView()}));
 
+function focusRollH(){
+  const st=document.querySelector('.stage');const used=[...st.children].filter(c=>!c.contains($('#roll'))&&!c.hidden&&getComputedStyle(c).display!=='none').reduce((a,c)=>a+c.offsetHeight+8,0);
+  const kbH=$('#kb').offsetHeight||112;return Math.max(90,Math.round(st.clientHeight-used-kbH-20));
+}
+function layoutFocus(){
+  const on=document.body.classList.contains('focus');const sb=$('#sheetBox');
+  if(on){const h=window.innerHeight;sb.style.height=cfg.view==='sheet'?Math.round(h*.72)+'px':cfg.view==='roll'?'':Math.round(h*(cfg.sheetShare||.4))+'px'}else sb.style.height='';
+  if(S){buildKeys(LAY.lo,LAY.hi);renderKeysForPos(true);renderSheet()}
+}
+async function setFocus(on){
+  document.body.classList.toggle('focus',on);$('#focusBtn').textContent=on?'✕ 退出全屏':'⛶ 全屏练习';
+  const de=document.documentElement;
+  try{if(on){if(de.requestFullscreen)await de.requestFullscreen();else if(de.webkitRequestFullscreen)de.webkitRequestFullscreen()}
+    else if(document.fullscreenElement||document.webkitFullscreenElement){if(document.exitFullscreen)await document.exitFullscreen();else if(document.webkitExitFullscreen)document.webkitExitFullscreen()}}catch(e){}
+  layoutFocus();
+}
+$('#focusBtn').addEventListener('click',()=>setFocus(!document.body.classList.contains('focus')));
+['fullscreenchange','webkitfullscreenchange'].forEach(ev=>document.addEventListener(ev,()=>{if(!(document.fullscreenElement||document.webkitFullscreenElement)&&document.body.classList.contains('focus'))setTimeout(layoutFocus,150)}));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('focus'))setFocus(false)});
+function setZoom(z){cfg.zoom=Math.round(Math.max(.6,Math.min(1.8,z))*10)/10;$('#zoomVal').textContent=Math.round(cfg.zoom*100)+'%';save();if(S)renderSheet()}
+$('#zoomIn').addEventListener('click',()=>setZoom((cfg.zoom||1)+.1));$('#zoomOut').addEventListener('click',()=>setZoom((cfg.zoom||1)-.1));$('#zoomVal').addEventListener('click',()=>setZoom(1));
 function renderPickupSel(){
   const sel=$('#pickupSel');sel.textContent='';const wrap=$('#pickupWrap');wrap.hidden=!!PROF;if(PROF)return;
   const b=S.bars.find(x=>x.end>S.firstTick)||S.bars[0];const pm=(cfg.pickup||{})[FP]??'auto';
@@ -928,8 +968,8 @@ function renderPickupSel(){
 $('#pickupSel').addEventListener('change',e=>{cfg.pickup=cfg.pickup||{};cfg.pickup[FP]=e.target.value==='auto'?'auto':+e.target.value;cfg.sec=0;save();
   if(LAST_FILE){loadSong(LAST_FILE.buf,LAST_FILE.fname);toast('已按新的弱起设置重新排小节')}});
 /* ---------- boot ---------- */
-let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(S){buildKeys(LAY.lo,LAY.hi);renderKeysForPos(true);renderSheet()}},150)});
-syncControls();setSeg('viewSeg',cfg.view);$('#sheetBox').hidden=cfg.view==='roll';$('#roll').hidden=cfg.view==='sheet';
+let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(document.body.classList.contains('focus'))layoutFocus();else if(S){buildKeys(LAY.lo,LAY.hi);renderKeysForPos(true);renderSheet()}},150)});
+syncControls();setSeg('viewSeg',cfg.view);$('#zoomVal').textContent=Math.round((cfg.zoom||1)*100)+'%';$('#sheetBox').hidden=cfg.view==='roll';$('#roll').hidden=cfg.view==='sheet';
 try{const saved=JSON.parse(localStorage.getItem('learn.file')||'null');if(saved){loadSong(unb64(saved.data),saved.name)}}catch(e){}
 raf=requestAnimationFrame(frame);
 </script>
