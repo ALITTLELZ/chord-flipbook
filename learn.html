@@ -93,9 +93,11 @@ h2{font-size:1.2rem} h3{font-size:1rem}
 .sheetBox{background:#FCFCFA;border-radius:10px;border:1px solid var(--line);max-height:min(420px,48vh);overflow:auto;position:relative;color:#111}
 .sheetBox .msg{padding:14px;color:#555;font-size:.9rem}
 #sheet svg{display:block}
-#sheet .hl-R path,#sheet .hl-R rect,#sheet .hl-R text{fill:var(--rh)!important;stroke:var(--rh)!important}
-#sheet .hl-L path,#sheet .hl-L rect,#sheet .hl-L text{fill:var(--lh)!important;stroke:var(--lh)!important}
-#sheet .hl-soft path,#sheet .hl-soft rect{fill:#8a8f99!important;stroke:#8a8f99!important}
+#sheet .hlbox{opacity:0;transition:opacity .12s}
+#sheet .hlbox.on{opacity:1}
+#sheet .hlbox.R{fill:color-mix(in srgb,var(--rh) 22%,transparent);stroke:color-mix(in srgb,var(--rh) 60%,transparent);stroke-width:1}
+#sheet .hlbox.L{fill:color-mix(in srgb,var(--lh) 22%,transparent);stroke:color-mix(in srgb,var(--lh) 60%,transparent);stroke-width:1}
+#sheet .hlbox.soft{fill:rgba(120,126,138,.18);stroke:rgba(120,126,138,.5);stroke-width:1}
 .sheetnote{font-size:.78rem;color:var(--ink-2)}
 .inner{position:relative;margin:0 auto}
 canvas{display:block}
@@ -835,7 +837,7 @@ function renderSheet(){
             const idx=sg.keys.map((_,i)=>i);
             if(tiesPending[hand]&&tiesPending[hand].sg===sg)allTies.push({a:tiesPending[hand].note,b:n,idx,sameRow:tiesPending[hand].row===r});
             tiesPending[hand]={sg,note:n,row:r};
-            SHEET.refs.push({hand,s:ps,e:ps+u*g,note:n,row:r,onset:k===0&&ps===sg.s});ps+=u*g});
+            SHEET.refs.push({hand,s:ps,e:ps+u*g,note:n,row:r,stave,onset:k===0&&ps===sg.s});ps+=u*g});
           cur=e});
         if(cur<meEnd)addRest(cur,meEnd);
         const v=new VF.Voice({num_beats:S.ts.num,beat_value:S.ts.den}).setMode(VF.Voice.Mode.SOFT).addTickables(tick);
@@ -852,7 +854,13 @@ function renderSheet(){
     }
   }
   allTies.forEach(t=>{try{new VF.StaveTie(t.sameRow?{first_note:t.a,last_note:t.b,first_indices:t.idx,last_indices:t.idx}:{first_note:t.a,last_note:null,first_indices:t.idx,last_indices:t.idx}).setContext(ctx).draw()}catch(e){}});
-  SHEET.refs.forEach(rf=>{try{rf.el=rf.note.getSVGElement()}catch(e){}});
+  // colored boxes drawn behind the notes; shown/hidden by hlSheet()
+  const svg=box.querySelector('svg');const NS='http://www.w3.org/2000/svg';const layer=document.createElementNS(NS,'g');svg.insertBefore(layer,svg.firstChild);
+  SHEET.refs.forEach(rf=>{try{const el=rf.note.getSVGElement();const heads=el.querySelector('.vf-notehead')?[...el.querySelectorAll('.vf-notehead')]:[el];
+      let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;heads.forEach(h=>{const b=h.getBBox();x0=Math.min(x0,b.x);y0=Math.min(y0,b.y);x1=Math.max(x1,b.x+b.width);y1=Math.max(y1,b.y+b.height)});
+      const st0=rf.stave.getYForLine(0)-7,st1=rf.stave.getYForLine(4)+7;y0=Math.min(y0-4,st0);y1=Math.max(y1+4,st1);
+      const r=document.createElementNS(NS,'rect');r.setAttribute('x',x0-6);r.setAttribute('y',y0);r.setAttribute('width',x1-x0+12);r.setAttribute('height',y1-y0);r.setAttribute('rx',5);
+      r.setAttribute('class','hlbox');layer.appendChild(r);rf.box=r}catch(e){}});
   hlSheet(true);
 }
 function sheetTick(){
@@ -864,8 +872,8 @@ function hlSheet(force){
   const now=new Set();let row=-1;
   SHEET.refs.forEach((rf,i)=>{if(rf.s<=T&&T<rf.e){now.add(i);if(row<0||act.includes(rf.hand))row=rf.row}});
   if(!force&&now.size===SHEET.active.size&&[...now].every(i=>SHEET.active.has(i)))return;
-  SHEET.active.forEach(i=>{const e=SHEET.refs[i].el;if(e)e.classList.remove('hl-R','hl-L','hl-soft')});
-  now.forEach(i=>{const rf=SHEET.refs[i];if(rf.el)rf.el.classList.add(act.includes(rf.hand)?'hl-'+rf.hand:'hl-soft')});
+  SHEET.active.forEach(i=>{const b=SHEET.refs[i].box;if(b)b.setAttribute('class','hlbox')});
+  now.forEach(i=>{const rf=SHEET.refs[i];if(rf.box)rf.box.setAttribute('class','hlbox on '+(act.includes(rf.hand)?rf.hand:'soft'))});
   SHEET.active=now;
   if(row>=0&&row!==SHEET.row){SHEET.row=row;const bx=$('#sheetBox');const ry=SHEET.rows[row].y;
     if(ry<bx.scrollTop||ry+230>bx.scrollTop+bx.clientHeight)bx.scrollTo({top:ry,behavior:'smooth'})}
